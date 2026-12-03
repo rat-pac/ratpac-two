@@ -38,6 +38,7 @@ jobs:
             type=schedule
             type=ref,event=branch
             type=semver,pattern={{version}}
+            type=semver,pattern=v{{version}}
             type=sha
 
       - name: Login to Docker Hub
