@@ -32,7 +32,8 @@ class DecayChain {
   void Reset();
   void Show();
 
-  void AddElement(const std::string Name, int iLocation = 1, int iDecay = DecayBeta, double tau = 1., double wt = 1.);
+  // Returns false if the data file has no decay of the requested type for this isotope
+  bool AddElement(const std::string Name, int iLocation = 1, int iDecay = DecayBeta, double tau = 1., double wt = 1.);
   void RemoveElement(int iBranch);
 
   void SetElementName(int iBranch, const std::string Name);
@@ -51,6 +52,7 @@ class DecayChain {
   double GetLifetime(int iBranch);
   inline void SetInMiddleChain(bool inMiddle = false) { fInMiddleChain = inMiddle; };
   inline void SetAlphaDecayStart(bool alphaStart = false) { fAlphaDecayStart = alphaStart; };
+  inline void SetScreenCorr(bool screenCorr = false) { fScreenCorr = screenCorr; };
   inline void SetGammaDecayStart(bool gammaStart = false) { fGammaDecayStart = gammaStart; };
 
   void GenerateDecayElement(int iBranch);
@@ -64,6 +66,8 @@ class DecayChain {
 
   const std::string GetParentName(int iEvent);
   const std::string GetDaughterName(int iEvent);
+  double GetParentMass(int iEvent);
+  double GetParentCharge(int iEvent);
   int GetEventID(int iEvent);
   double GetEventEnergy(int iEvent);
   double GetEventTime(int iEvent);
@@ -112,6 +116,7 @@ class DecayChain {
   bool fInMiddleChain;    // to start chain at the isotope defined in *.mac
   bool fAlphaDecayStart;  // to start chain at the isotope with alpha decay
   bool fGammaDecayStart;  // to start chain at the isotope with gamma decay
+  bool fScreenCorr;       // to apply the screening correction to beta spectra
 
   std::string ChainName;
 
@@ -135,6 +140,8 @@ class DecayChain {
   int NumberOfParticles;
   std::map<size_t, std::string> ParentName;
   std::map<size_t, std::string> DaughterName;
+  std::map<size_t, double> ParentMass;
+  std::map<size_t, double> ParentCharge;
   std::map<size_t, int> ParticleID;
   std::map<size_t, double> ParticleEnergy;
   std::map<size_t, double> ParticleTime;

@@ -20,6 +20,7 @@
 #include <RAT/GLG4StringUtil.hh>
 #include <RAT/GLG4TimeGen.hh>
 #include <RAT/Log.hh>
+#include <RAT/PrimaryVertexInformation.hh>
 #include <string>
 
 #undef DEBUG
@@ -33,6 +34,7 @@ DecayChain_Gen::DecayChain_Gen() : stateStr(""), posGen(0), fDecayChain(0) {
   fInMiddle = false;
   fInAlphaDecay = false;
   fInGammaDecay = false;
+  fScreenCorr = false;
 }
 
 DecayChain_Gen::~DecayChain_Gen() {
@@ -99,6 +101,13 @@ void DecayChain_Gen::GenerateEvent(G4Event *event) {
     vertex->SetPrimary(particle);
     event->AddPrimaryVertex(vertex);
 
+    // Record the decaying isotope as the parent of this vertex. It is not simulated.
+    G4ParticleDefinition *parentDef = G4IonTable::GetIonTable()->GetIon(
+        (G4int)fDecayChain->GetParentCharge(iPrimary), (G4int)fDecayChain->GetParentMass(iPrimary), 0.0);
+    PrimaryVertexInformation *vertinfo = new PrimaryVertexInformation();
+    vertinfo->AddNewParentParticle(new G4PrimaryParticle(parentDef, 0., 0., 0.));
+    vertex->SetUserInformation(vertinfo);
+
 #ifdef DEBUG
     debug << "RAT::DecayChain_Gen::GenerateEvent: "
           << "Primary " << iPrimary << " of " << nPrimaries << ", pid=" << pid
@@ -136,6 +145,17 @@ void DecayChain_Gen::SetState(G4String state) {
 #endif
 
   try {
+    fInMiddle = fInAlphaDecay = fInGammaDecay = fScreenCorr = false;
+
+    if (nArgs >= 5) {
+      // The fifth argument turns on the screening correction to beta spectra
+      if (parts[4] == "screen") {
+        fScreenCorr = true;
+      } else if (!parts[4].empty() && parts[4] != "none") {
+        warn << "RAT::DecayChain_Gen: ignoring unknown screening option " << parts[4] << newline;
+      }
+    }
+
     if (nArgs >= 4) {
       // The fourth argument allows one to start midchain
       std::string InMiddle = parts[3];
@@ -155,7 +175,7 @@ void DecayChain_Gen::SetState(G4String state) {
     }
 
     if (nArgs >= 3) {
-      // The last argument is an optional time generator
+      // The third argument is an optional time generator
       delete timeGen;
       timeGen = 0;  // In case of exception in next line
       timeGen = GlobalFactory<GLG4TimeGen>::New(parts[2]);
@@ -184,11 +204,13 @@ void DecayChain_Gen::SetState(G4String state) {
           fDecayChain->SetGammaDecayStart(true);
         }
 
+        fDecayChain->SetScreenCorr(fScreenCorr);
+
         bool found = fDecayChain->ReadInputFile(fDecayChain->GetChainName());
         if (!found) {
-          info << "RAT::DecayChain_Gen::SetState: couldn't find data for isotope " << isotope << newline;
-          delete fDecayChain;
-          fDecayChain = 0;
+          G4Exception(
+              __FILE__, "Invalid Parameter", FatalException,
+              ("decaychain generator: no such decay of " + isotope + " in " + fDecayChain->GetFileName()).c_str());
         }
         info << "RAT::DecayChain_Gen::SetState: successfully created decay chain for " << fDecayChain->GetChainName()
              << newline;

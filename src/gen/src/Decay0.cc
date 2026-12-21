@@ -2883,7 +2883,7 @@ void Decay0::Ac228() {
       nucltransK(fEnGamma[142], fEbindeK, 1.4e-1, 0.);
       next969 = true;
     } else {
-      nucltransKL(fEnGamma[143], fEbindeK, 8.0e+1, fEbindeL, 2.3, 0.);
+      nucltransKL(fEnGamma[143], fEbindeK, 0., fEbindeL, 2.3, 0.);
       next965 = true;
     }
   }

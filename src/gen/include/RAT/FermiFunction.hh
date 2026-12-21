@@ -21,11 +21,20 @@ static const double UnitMass = 931.502;  // MeV
 
 double GetRandomNumber(double rmin = 0., double rmax = 1.);
 
-double Nucl_Beta(int Beta, double Z, double A, double W, double W0, int N, double vMass);
+// Beta spectrum shape at total energy W (in electron masses) for endpoint W0.
+//   Beta   +1 for electrons, -1 for positrons
+//   Z, A   charge (always positive) and mass number of the daughter nucleus
+//   N      degree of forbiddenness (0 = allowed, 1 = first forbidden unique, ...)
+//   Corr   shape factor coefficients, see Nucl_Size
+//   screen apply the atomic screening correction, see Coulomb_Corr
+double Nucl_Beta(int Beta, double Z, double A, double W, double W0, int N, double vMass, const double Corr[3],
+                 bool screen);
 
-double Nucl_Wave(int Beta, double Z, double A, double W, int k);
+double Nucl_Wave(int Beta, double Z, double A, double W, int k, const double Corr[3], bool screen);
 
-double Nucl_Size(int Beta, double Z, double W, int k);
+double Coulomb_Corr(double Z, double W, double WPrime, int k, int Beta);
+
+double Nucl_Size(int Beta, double Z, double W, int k, const double Corr[3]);
 
 double Nucl_Radius(double A);
 

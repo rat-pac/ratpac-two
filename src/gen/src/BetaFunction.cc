@@ -2,6 +2,7 @@
 #include <RAT/BetaFunction.hh>
 #include <RAT/FermiFunction.hh>
 #include <Randomize.hh>
+#include <algorithm>
 #include <globals.hh>
 #include <iostream>
 #include <string>
@@ -32,29 +33,10 @@ void BetaFunction::Reset() {
 
   SetVerbose(false);
   SetProbabilityCulmulative(true);
+  SetScreening(false);
   NumberOfBranches = 0;
-
-  // See if the $RATDecayDataDir environment variable exists.
-  char *path = getenv("RATDecayDataDir");
-  std::string dirName;
-  if (path == 0) {
-    // RATDecayDataDir enviornment variable not found.
-    // Check to see if RATSHARE is set
-    path = getenv("RATSHARE");
-    if (path == 0) {
-      // Environment variable not found... so just use a name
-      // relative to the current directory.
-      dirName = "./data";
-    } else {
-      // RATSHARE enviornment variable found.
-      // Add data subdir to get the correct directory.
-      dirName = static_cast<std::string>(getenv("RATSHARE")) + "/ratdb";
-    }
-  } else {
-    dirName = std::string(path);
-  }
-  std::string fileName = dirName + "/beta_decays.dat";
-  SetFileName(fileName);
+  nGenerated = 0;
+  nTime = 0.;
 }
 
 void BetaFunction::Show() {
@@ -73,19 +55,14 @@ void BetaFunction::Show() {
       printf("%f \t", GetBranch(i));
       printf("%d \t", GetSpin(i));
       printf("%f \t", GetEndPoint(i));
-      int nP = GetNParticles(i) - 1;
-      printf("%d \t", nP);
-      if (nP > 0) {
-        for (int j = 1; j <= nP; j++) {
-          int id = GetParticleID(i, j);
-          if (id == DecayGamma) {
-            printf("%f \t", GetEnergy(i, j));
-          }
-        }
-        printf(" \n");
-      } else {
-        printf(" \n");
+      // Gammas follow the beta or alpha, if the decay has one
+      int first = (GetDecayType() == DecayGamma) ? 0 : 1;
+      int nP = GetNParticles(i);
+      printf("%d \t", nP - first);
+      for (int j = first; j < nP; j++) {
+        printf("%f \t", GetEnergy(i, j));
       }
+      printf(" \n");
     }
     printf(" \n");
   }
@@ -100,7 +77,7 @@ void BetaFunction::SetTarget(const std::string Name, double Z, double A, int rea
   SetLifeTime(tau);
 }
 
-void BetaFunction::SetBranches(double Branch, int Spin, double EndPoint) {
+void BetaFunction::SetBranches(double Branch, int Spin, double EndPoint, const double Corr[3]) {
   int iZ = (int)GetCharge();
   if (iZ == 0) {
     printf("No charge has been set. \n");
@@ -112,17 +89,18 @@ void BetaFunction::SetBranches(double Branch, int Spin, double EndPoint) {
   ParticleBranch[nBr] = Branch;
   ParticleSpin[nBr] = Spin;
   ParticleEndPoint[nBr] = EndPoint;
-  ParticleEnergy[nBr][0] = EndPoint;
+  ShapeCorrection[nBr].assign(Corr, Corr + 3);
+  SpectrumCDF.erase(nBr);
 
-  NumberOfParticles[nBr] = 1;
-
-  if (GetDecayType() != DecayAlpha) {
-    if (iZ > 0) ParticleID[nBr][0] = DecayBeta;
-    if (iZ < 0) ParticleID[nBr][0] = DecayEC;
+  if (GetDecayType() == DecayGamma) {
+    // Electron captures and isomeric transitions have no primary beta or alpha
+    NumberOfParticles[nBr] = 0;
   } else {
-    ParticleID[nBr][0] = DecayAlpha;
+    NumberOfParticles[nBr] = 1;
+    ParticleEnergy[nBr][0] = EndPoint;
+    if (GetDecayType() != DecayAlpha) SetDecayType(iZ > 0 ? DecayBeta : DecayEC);
+    ParticleID[nBr][0] = GetDecayType();
   }
-  SetNorm(nBr);
   NumberOfBranches++;
 }
 
@@ -133,7 +111,8 @@ void BetaFunction::RemoveBranch(int iBranch) {
   ParticleID.erase(iBranch);
   ParticleEnergy.erase(iBranch);
   NumberOfParticles.erase(iBranch);
-  DecayNorm.erase(iBranch);
+  ShapeCorrection.erase(iBranch);
+  SpectrumCDF.erase(iBranch);
   NumberOfBranches--;
 }
 
@@ -171,21 +150,52 @@ void BetaFunction::SetTargetMass(double A) {
   }
 }
 
-void BetaFunction::SetNorm(int iBranch) {
-  double Norm = 0.;
-  if (GetDecayType() == DecayAlpha) {
-    Norm = 1.;
-  } else {
-    double eMin = ElectronMass;
-    double eMax = eMin + GetEndPoint(iBranch);
-    double dE = (eMax - eMin) / 1000.;
-    for (double energy = eMin; energy < eMax; energy = energy + dE) {
-      double F = GetValue(energy, iBranch);
-      if (F > Norm) Norm = F;
+double BetaFunction::GetParentMass() { return GetTargetMass() + (GetDecayType() == DecayAlpha ? 4. : 0.); }
+
+double BetaFunction::GetParentCharge() {
+  double Z = fabs(GetCharge());
+  switch (GetDecayType()) {
+    case DecayAlpha:
+      return Z + 2.;
+    case DecayBeta:
+      return Z - 1.;
+    case DecayEC:
+      return Z + 1.;
+    default:  // electron capture if the charge is negative, else an isomeric transition
+      return GetCharge() < 0. ? Z + 1. : Z;
+  }
+}
+
+double BetaFunction::SampleBetaEnergy(int iBranch) {
+  const int nBins = 1000;
+  const double dE = GetEndPoint(iBranch) / nBins;
+
+  std::vector<double> &cdf = SpectrumCDF[iBranch];
+  if (cdf.empty()) {
+    std::vector<double> spectrum(nBins, 0.);
+    // The shape calculation cuts off below the screening potential, where the
+    // real spectrum does not vanish. Go down in energy and extend the last
+    // non-zero value to zero energy.
+    double last = 0.;
+    for (int i = nBins - 1; i >= 0; i--) {
+      double F = GetValue(ElectronMass + (i + 0.5) * dE, iBranch);
+      if (F > 0.) last = F;
+      spectrum[i] = last;
+    }
+    cdf.assign(nBins + 1, 0.);
+    for (int i = 0; i < nBins; i++) cdf[i + 1] = cdf[i] + spectrum[i];
+    if (!(cdf[nBins] > 0.) || !std::isfinite(cdf[nBins])) {
+      G4Exception(__FILE__, "BetaFunction Spectrum Error", FatalException,
+                  ("invalid beta spectrum for branch " + std::to_string(iBranch + 1) + " of " + GetName()).c_str());
     }
   }
-  if (Norm <= 0.) Norm = 1.;
-  DecayNorm[iBranch] = Norm * 1.11;
+
+  double r = GetRandomNumber() * cdf[nBins];
+  int bin = std::upper_bound(cdf.begin(), cdf.end(), r) - cdf.begin() - 1;
+  bin = std::min(std::max(bin, 0), nBins - 1);
+  double width = cdf[bin + 1] - cdf[bin];
+  double fraction = width > 0. ? (r - cdf[bin]) / width : 0.5;
+  return (bin + fraction) * dE;
 }
 
 int BetaFunction::GetNParticles(int iBranch) {
@@ -257,13 +267,13 @@ double BetaFunction::GetValue(double energy, int iBranch) {
   if ((iBeta != DecayEC) && (iBeta != DecayBeta)) return Value;
 
   int iSpin = GetSpin(iBranch);
-  double Z = GetCharge();
+  double Z = fabs(GetCharge());  // negative for positron emission; iBeta carries the sign
   double A = GetTargetMass();
   double nu = GetNeutrinoMass();
   double ePoint = GetEndPoint(iBranch);
   double W0 = 1. + ePoint / ElectronMass;
   double W = energy / ElectronMass;
-  Value = Nucl_Beta(iBeta, Z, A, W, W0, iSpin, nu);
+  Value = Nucl_Beta(iBeta, Z, A, W, W0, iSpin, nu, ShapeCorrection[iBranch].data(), GetScreening());
   return Value;
 }
 
@@ -291,31 +301,25 @@ void BetaFunction::GenerateEvent() {
   }
 
   int nP = GetNParticles(itag);
-  double W = 0.;
-  for (int n = 0; n <= nP; n++) {
+  for (int n = 0; n < nP; n++) {
     int id = GetParticleID(itag, n);
+    double energy = GetEnergy(itag, n);
     if ((id == DecayBeta) || (id == DecayEC)) {
-      bool ithrow = true;
-      while (ithrow) {
-        double R = GetNorm(itag) * GetRandomNumber();
-        double energy = ElectronMass + GetEndPoint(itag) * GetRandomNumber();
-        double F = GetValue(energy, itag);
-        W = energy / ElectronMass;
-        if (R < F) ithrow = false;
-      }
-      IDn[n] = id;
-      En[n] = ElectronMass * W - ElectronMass;
-    } else {
-      IDn[n] = id;
-      En[n] = GetEnergy(itag, n);
+      energy = SampleBetaEnergy(itag);
+    } else if ((id == DecayGamma) && (energy < 0.)) {
+      // A negative gamma energy stands for a conversion electron
+      id = DecayBeta;
+      energy = -energy;
     }
+    IDn[n] = id;
+    En[n] = energy;
   }
   SetEventTime();
   nGenerated = nP;
 }
 
 void BetaFunction::SetEventTime() {
-  double tau = GetLifeTime();  //*1.0e9; Slows down simulations for some reason
+  double tau = GetLifeTime();
   double r = GetRandomNumber();
   nTime = -tau * log(r) / log(2.);
 }
@@ -352,30 +356,25 @@ double BetaFunction::GetRandomNumber(double rmin, double rmax) {
   return value;
 }
 
-bool BetaFunction::ReadInputFile(const std::string dName) {
-  bool iFound = ReadInputFile(dName, -1, -1);
-  return iFound;
+bool BetaFunction::ReadInputFile(const std::string dName) { return ReadInputFile(dName, DecayBeta); }
+
+bool BetaFunction::ReadInputFile(const std::string dName, int iType, bool screen) {
+  return ReadInputFile(dName, -1, -1, iType, screen);
 }
 
-bool BetaFunction::ReadInputFile(const std::string dName, int iType) {
-  bool iFound = ReadInputFile(dName, -1, -1, iType);
-  return iFound;
-}
-
-bool BetaFunction::ReadInputFile(const std::string dName, int iZ, int iA, int iType) {
+bool BetaFunction::ReadInputFile(const std::string dName, int iZ, int iA, int iType, bool screen) {
   const int nReadGamma = 6;
 
-  std::string eProbe = "END";
-  std::string aProbe = "ALPHA:";
-  std::string bProbe = "DECAY:";
   char dummy[80];
   std::string dProbe;
   char tName[80];
 
-  if (iType != DecayAlpha) {
-    dProbe = bProbe;
+  if (iType == DecayAlpha) {
+    dProbe = "ALPHA:";
+  } else if (iType == DecayGamma) {
+    dProbe = "GAMMA:";
   } else {
-    dProbe = aProbe;
+    dProbe = "DECAY:";
   }
 
   bool iFound = false;
@@ -397,10 +396,10 @@ bool BetaFunction::ReadInputFile(const std::string dName, int iZ, int iA, int iT
   bool iRead = true;
 
   while ((iRead) && (!iFound)) {
-    iRead = (fscanf(inputFile, "%s", dummy) > 0);
+    iRead = (fscanf(inputFile, "%79s", dummy) > 0);
     std::string iString(dummy);
-    if (iString == dProbe) {
-      bool readParseSuccess = fscanf(inputFile, "%s", tName) == 1;
+    if (iRead && iString == dProbe) {
+      bool readParseSuccess = fscanf(inputFile, "%79s", tName) == 1;
       readParseSuccess &= fscanf(inputFile, "%d %d %lf", &Z, &A, &tau) == 3;
       if (!readParseSuccess) {
         ThrowParsingException(inputFileName, dName);
@@ -414,26 +413,28 @@ bool BetaFunction::ReadInputFile(const std::string dName, int iZ, int iA, int iT
         SetCharge((double)Z);
         SetLifeTime((double)tau);
         SetDecayType(iType);
+        SetScreening(screen);
 
         bool iScan = true;
         while (iScan) {
+          // Every field has to be numeric. Anything else, such as a comment at the
+          // end of a line, would make all subsequent reads fail.
           bool scanParseSuccess = fscanf(inputFile, "%lf %d %lf %d", &iBr, &iSpin, &W0, &nP) == 4;
-          SetBranches((double)iBr, iSpin, (double)W0);
           for (int j = 0; j < nReadGamma; j++) {
             scanParseSuccess &= fscanf(inputFile, "%lf", &eP[j]) == 1;
-            if (eP[j] > 0.) SetGammas((double)eP[j]);
           }
           scanParseSuccess &= fscanf(inputFile, "%lf %lf %lf", &aC[0], &aC[1], &aC[2]) == 3;
-          if (iBr >= 1.) {
-            iScan = false;
-          }
           if (!scanParseSuccess) {
             ThrowParsingException(inputFileName, dName);
           }
+          SetBranches(iBr, iSpin, W0, aC);
+          for (int j = 0; j < nReadGamma; j++) {
+            if (eP[j] != 0.) SetGammas(eP[j]);
+          }
+          if (iBr >= 1.) {
+            iScan = false;
+          }
         }
-      } else if (iString == eProbe) {
-        iRead = false;
-      } else {
       }
     }
   }
@@ -442,8 +443,6 @@ bool BetaFunction::ReadInputFile(const std::string dName, int iZ, int iA, int iT
 
   if (iFound) {
     if (isVerbose) Show();
-  } else {
-    printf("No such element found: %s .\n", dName.c_str());
   }
   return iFound;
 }

@@ -6,17 +6,23 @@
 
 namespace RAT {
 
-double Nucl_Beta(int Beta, double Z, double A, double W, double W0, int N, double vMass) {
+double Nucl_Beta(int Beta, double Z, double A, double W, double W0, int N, double vMass, const double Corr[3],
+                 bool screen) {
+  // The spectrum shape is mainly taken from N.B. Gove and M.J. Martin,
+  // NDT 10, 205-317 (1971). See also H. Behrens and J. Janecke, "Numerical
+  // Tables for Beta-Decay and Electron Capture", Landolt-Bornstein New Series
+  // Vol. 4, Springer-Verlag (1969).
   double Ft = 0.;
   double P = sqrt(pow(W, 2) - 1.);
-  double V0 = Screening_Potential(Z, P, Beta);
+  // The screening potential is evaluated at the Z of the mother nucleus
+  double V0 = Screening_Potential(Z - Beta, P, Beta);
   if (W0 < 1. + V0) V0 = 0.;
   if (W <= 1. + V0) return Ft;
   if (W >= W0) return Ft;
   if (Beta == 0) return Ft;
 
   for (int k = 1; k <= N + 1; k++) {
-    double Lambda = Nucl_Wave(Beta, Z, A, W, k);
+    double Lambda = Nucl_Wave(Beta, Z, A, W, k, Corr, screen);
     int L = 2 * k - 1;
     int M = 2 * (N - k + 1) + 1;
     double Phase = sqrt(pow((W0 - W), 2) - pow(vMass, 2)) * (W0 - W);
@@ -28,28 +34,54 @@ double Nucl_Beta(int Beta, double Z, double A, double W, double W0, int N, doubl
   return Ft;
 }
 
-double Nucl_Wave(int Beta, double Z, double A, double W, int k) {
-  double Wave = 0.;
+double Nucl_Wave(int Beta, double Z, double A, double W, int k, const double Corr[3], bool screen) {
+  // FK and GK are evaluated at the unscreened energy W, and screening enters
+  // only through Coulomb_Corr. Evaluating them at the screened energy W - V0
+  // instead makes the spectrum vanish as W approaches the screening potential,
+  // which distorts it below ~50 keV.
   double P = sqrt(pow(W, 2) - 1.);
-  double V0 = Screening_Potential(Z, P, Beta);
-  double WPrime = W - V0;
-  double PPrime = sqrt(pow(WPrime, 2) - 1.);
   double R = Nucl_Radius(A);
-  double FK = Nucl_Wave_Phase(Beta, Z, A, WPrime, +k, +1);
-  double GK = Nucl_Wave_Phase(Beta, Z, A, WPrime, -k, -1);
+  double FK = Nucl_Wave_Phase(Beta, Z, A, W, +k, +1);
+  double GK = Nucl_Wave_Phase(Beta, Z, A, W, -k, -1);
   double Q = k + 0.5;
   double L = pow(2., k) * exp(GammaLn(Q)) / sqrt(M_PI);
   double Lambda = (pow(GK, 2) + pow(FK, 2)) * pow(L, 2) / (2. * pow(P, 2)) / pow((P * R), (2. * k - 2.));
 
-  double Coulomb_corr = (PPrime * WPrime) / (P * W) * pow((PPrime / P), 2. * k - 2.);
+  double Screen_corr = 1.;
+  if (screen) {
+    double V0 = Screening_Potential(Z - Beta, P, Beta);
+    Screen_corr = Coulomb_Corr(Z, W, W - V0, k, Beta);
+  }
 
-  double Lambda_corr = Nucl_Size(Beta, Z, W, k);
+  double Lambda_corr = Nucl_Size(Beta, Z, W, k, Corr);
 
-  Wave = Lambda * Lambda_corr * Coulomb_corr;
-  return Wave;
+  return Lambda * Lambda_corr * Screen_corr;
 }
 
-double Nucl_Size(int Beta, double Z, double W, int k) {
+double Coulomb_Corr(double Z, double W, double WPrime, int k, int Beta) {
+  // Screening correction, bounded from below by a straight line fit to the
+  // minimum ratios of screened to unscreened Fermi functions in table III of
+  // Behrens and Janecke (see Nucl_Beta). Those only cover beta minus decay, so
+  // no correction is applied to positrons.
+  if (Beta < 0) return 1.;
+
+  const double Corr_min = 0.9958 - 0.0004439 * Z;
+  if (WPrime <= 1.) return Corr_min;
+
+  double P = sqrt(pow(W, 2) - 1.);
+  double PPrime = sqrt(pow(WPrime, 2) - 1.);
+  double Corr = (PPrime * WPrime) / (P * W) * pow((PPrime / P), 2. * k - 2.);
+  return Corr < Corr_min ? Corr_min : Corr;
+}
+
+double Nucl_Size(int Beta, double Z, double W, int k, const double Corr[3]) {
+  // Isotope specific shape factors, if there are any, take precedence over the
+  // generic finite nuclear size correction. See H. Daniel, Rev. Mod. Phys. 40,
+  // 659 (1968).
+  if (Corr[0] != 0. || Corr[1] != 0. || Corr[2] != 0.) {
+    return 1. + Corr[0] * W + Corr[1] / W + Corr[2] * pow(W, 2);
+  }
+
   double Size = 1.;
   double R = 0.;
 

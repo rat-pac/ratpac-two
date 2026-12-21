@@ -1,0 +1,8 @@
+{
+"name": "DECAY_CHAIN",
+"run_range": [0, 0],
+
+// Isotopes and decay chains for the decaychain generator. Relative paths are
+// looked up in $RATDecayDataDir if that is set, and in $RATSHARE/ratdb otherwise.
+"decay_data": "beta_decays.dat",
+}
