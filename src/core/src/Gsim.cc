@@ -5,6 +5,7 @@
 #include <RAT/AmBeGen.hh>
 #include <RAT/BWVetGenericChamber.hh>
 #include <RAT/BWVetGenericChamberHit.hh>
+#include <RAT/CRYGen.hh>
 #include <RAT/CfGen.hh>
 #include <RAT/Coincidence_Gen.hh>
 #include <RAT/Config.hh>
@@ -137,6 +138,9 @@ void Gsim::Init() {
   GlobalFactory<GLG4Gen>::Register("coincidence", new Alloc<GLG4Gen, Coincidence_Gen>);
   GlobalFactory<GLG4Gen>::Register("vertexfile", new Alloc<GLG4Gen, VertexFile_Gen>);
   GlobalFactory<GLG4Gen>::Register("rootracker", new Alloc<GLG4Gen, RooTracker_Gen>);
+#if CRY_Enabled
+  GlobalFactory<GLG4Gen>::Register("cry", new Alloc<GLG4Gen, CRYGen>);
+#endif
 
   // An additional "messenger" class for user diagnostics
   theDebugMessenger = new GLG4DebugMessenger(theDetectorConstruction);

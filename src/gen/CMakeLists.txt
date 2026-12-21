@@ -52,7 +52,7 @@ set(gen_sources
 )
 
 if(${CRY_Enabled})
-  set(gen_sources ${gen_sources} src/VertexGen_CRY.cc)
+  set(gen_sources ${gen_sources} src/VertexGen_CRY.cc src/CRYGen.cc src/CRYInterface.cc)
 endif()
 
 add_library(gen OBJECT ${gen_sources})

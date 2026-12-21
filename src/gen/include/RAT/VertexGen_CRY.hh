@@ -1,20 +1,22 @@
 #ifndef __RAT_VertexGen_CRY__
 #define __RAT_VertexGen_CRY__
 
-#include <TTimeStamp.h>
+#include <RAT/Config.hh>
+#if CRY_Enabled
 
 #include <G4Event.hh>
 #include <G4ThreeVector.hh>
+#include <RAT/CRYInterface.hh>
 #include <RAT/GLG4VertexGen.hh>
 #include <globals.hh>
 
-#include "RAT/DB.hh"
-
-class CRYGenerator;
 namespace RAT {
 
-class CRYGenMessenger;
-// Generate inverse beta decay event
+// Cosmic-ray shower vertex generator for use with the combo generator:
+//   /generator/add combo cry:POSITION[:TIME]
+// Event spacing and the event UTC follow the RAT time generator, not CRY's
+// cosmic-ray rate. Prefer the top-level "cry" generator (CRYGen), which lets
+// CRY drive the event timing.
 class VertexGen_CRY : public GLG4VertexGen {
  public:
   VertexGen_CRY(const char *arg_dbname = "cry");
@@ -23,22 +25,11 @@ class VertexGen_CRY : public GLG4VertexGen {
   G4String GetState();
 
  private:
-  CRYGenerator *generator;
-  bool returnNeutrons;
-  bool returnProtons;
-  bool returnGammas;
-  bool returnElectrons;
-  bool returnMuons;
-  bool returnPions;
-  int nParticlesMin;
-  int nParticlesMax;
-  double altitude;
-  double latitude;
-  std::string date;
-  int subboxLength;
-  TTimeStamp startTime;
+  CRYInterface cry;
+  CRYInterface::Shower shower;
 };
 
 }  // namespace RAT
 
-#endif
+#endif  // CRY_Enabled
+#endif  // __RAT_VertexGen_CRY__

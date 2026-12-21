@@ -114,7 +114,6 @@ void GLG4PrimaryGeneratorAction::ClearGenerators(void) {
 // GeneratePrimaries (this is the interesting part!)
 void GLG4PrimaryGeneratorAction::GeneratePrimaries(G4Event *argEvent) {
   RAT::EventInfo *eventInfo = new RAT::EventInfo;
-  eventInfo->utc = RAT::AddNanoseconds(runUTC, (long)GetUniversalTime());
   argEvent->SetUserInformation((G4VUserEventInformation *)eventInfo);
 
   if (needReset) {
@@ -141,6 +140,7 @@ void GLG4PrimaryGeneratorAction::GeneratePrimaries(G4Event *argEvent) {
   double timeToNextEvent = myGenList.top()->NextTime();
   myUniversalTimeSincePriorEvent = timeToNextEvent;
   myUniversalTime += timeToNextEvent;
+  eventInfo->utc = RAT::AddNanoseconds(runUTC, (long)GetUniversalTime());
 
   // Offset time of all queued generators, so top generator's NextTime() == 0
   myGenList.SubtractTime(timeToNextEvent);
