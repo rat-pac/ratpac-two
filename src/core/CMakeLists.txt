@@ -27,7 +27,7 @@ add_library(core OBJECT
         src/GLG4HitPMTCollection.cc
 )
 
-target_link_libraries(core PUBLIC ratpac_common stlplus)
+target_link_libraries(core PUBLIC ratpac_common stlplus Ratpac::CRY)
 
 rat_register_include_dir()
 
