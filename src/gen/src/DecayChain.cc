@@ -2,6 +2,7 @@
 
 #include <G4Exception.hh>
 #include <G4ExceptionSeverity.hh>
+#include <RAT/DB.hh>
 #include <RAT/DecayChain.hh>
 #include <RAT/FermiFunction.hh>
 #include <RAT/Log.hh>
@@ -41,6 +42,7 @@ void DecayChain::Reset() {
   fInMiddleChain = false;
   fAlphaDecayStart = false;
   fGammaDecayStart = false;
+  SetScreenCorr();
   isChainElement = false;
 
   SetChainName("");
@@ -50,26 +52,18 @@ void DecayChain::Reset() {
   tstart = 0.;
   SetNGenerated(0);
 
-  // See if the $RATDecayDataDir environment variable exists.
-  char *path = getenv("RATDecayDataDir");
-  std::string dirName;
-  if (path == 0) {
-    // RATDecayDataDir enviornment variable not found.
-    // Check to see if RATSHARE is set
-    path = getenv("RATSHARE");
-    if (path == 0) {
-      // Environment variable not found... so just use a name
-      // relative to the current directory.
-      dirName = "./data";
-    } else {
-      // RATSHARE enviornment variable found.
-      // Add data subdir to get the correct directory.
-      dirName = static_cast<std::string>(getenv("RATSHARE")) + "/ratdb";
+  // The data file is set by the DECAY_CHAIN table. Relative paths are looked up
+  // in $RATDecayDataDir if that is set, and in $RATSHARE/ratdb otherwise.
+  std::string fileName = DB::Get()->GetLink("DECAY_CHAIN")->GetS("decay_data");
+  if (fileName.empty() || fileName[0] != '/') {
+    std::string dirName = "./data";
+    if (const char *path = getenv("RATDecayDataDir")) {
+      dirName = path;
+    } else if (const char *share = getenv("RATSHARE")) {
+      dirName = std::string(share) + "/ratdb";
     }
-  } else {
-    dirName = std::string(path);
+    fileName = dirName + "/" + fileName;
   }
-  std::string fileName = dirName + "/beta_decays.dat";
   SetFileName(fileName);
 }
 
@@ -89,7 +83,7 @@ void DecayChain::Show() {
   printf(" \n");
 }
 
-void DecayChain::AddElement(const std::string Name, int iLocation, int iDecay, double tau, double wt) {
+bool DecayChain::AddElement(const std::string Name, int iLocation, int iDecay, double tau, double wt) {
 #ifdef DEBUG
   debug << "RAT:: DecayChain::AddElement()" << newline;
 #endif
@@ -102,7 +96,7 @@ void DecayChain::AddElement(const std::string Name, int iLocation, int iDecay, d
   Element[iChain]->SetVerbose(true);
 #endif
 
-  bool iFound = Element[iChain]->ReadInputFile(Name, iDecay);
+  bool iFound = Element[iChain]->ReadInputFile(Name, iDecay, fScreenCorr);
 
   SetElementName(iChain, Name);
   SetElementBranch(iChain, iLocation);
@@ -120,6 +114,7 @@ void DecayChain::AddElement(const std::string Name, int iLocation, int iDecay, d
     }
     Element[iChain]->Show();
   }
+  return iFound;
 }
 
 void DecayChain::SetElementName(int iBranch, const std::string Name) {
@@ -160,7 +155,6 @@ void DecayChain::SetLifetime(int iBranch, double tau) {
 
 bool DecayChain::ReadInputFile(const std::string dName) {
   std::string dProbe = "CHAIN:";
-  std::string eProbe = "END";
   char dummy[80];
   char tName[80];
   char sName[80];
@@ -171,81 +165,72 @@ bool DecayChain::ReadInputFile(const std::string dName) {
   int iChain, iDecay;
   double weight, tau;
 
-  FILE *inputFile;
-
-  inputFile = fopen(GetFileName().c_str(), "r");
+  FILE *inputFile = fopen(GetFileName().c_str(), "r");
 
   if (!inputFile) {
-    printf("Error opening file : %s \n", GetFileName().c_str());
-    return iFound;
+    warn << "DecayChain: cannot open decay data file " << GetFileName() << newline;
+    return false;
   }
 
-  bool iRead = true;
+  const bool singleDecay = fAlphaDecayStart || fGammaDecayStart;
+  const int singleDecayType = fAlphaDecayStart ? DecayAlpha : DecayGamma;
 
-  while ((iRead) && (!iFound)) {
-    iRead = (fscanf(inputFile, "%s", dummy) > 0);
-    std::string iString(dummy);
+  while (!iFound && fscanf(inputFile, "%79s", dummy) == 1) {
+    if (dProbe != dummy) continue;
 
-    if (iString == dProbe) {
-      bool parseSuccess = fscanf(inputFile, "%s", tName) == 1;
-      if (!parseSuccess) {
+    if (fscanf(inputFile, "%79s %d", tName, &eP) != 2) {
+      G4Exception("DecayChain::ReadInputFile", "InvalidInput", FatalException, "Error reading input file");
+    }
+
+    // By default only the chain with the requested name is used, from its first
+    // element. Otherwise, all chains are searched for the requested isotope:
+    // midchain starts there and follows the rest of the chain, while alpha and
+    // gamma use that one decay alone.
+    const bool searchElements = fInMiddleChain || singleDecay;
+    if (!searchElements && dName != tName) continue;
+
+    if (isVerbose) printf("Reading %s \n \n", tName);
+
+    bool partChain = !searchElements;
+    for (int j = 0; j < eP; j++) {
+      if (fscanf(inputFile, "%79s %d %lf %d %lf", sName, &iChain, &weight, &iDecay, &tau) != 5) {
         G4Exception("DecayChain::ReadInputFile", "InvalidInput", FatalException, "Error reading input file");
       }
-      std::string iString2(tName);
-      if (dName == iString2) {
-        if (!fAlphaDecayStart) {
-          iFound = true;
-        }
-        parseSuccess = fscanf(inputFile, "%d", &eP) == 1;
-        if (!parseSuccess) {
-          G4Exception("DecayChain::ReadInputFile", "InvalidInput", FatalException, "Error reading input file");
-        }
-        if (isVerbose) {
-          printf("Reading %s \n \n", tName);
-        }
-        for (int j = 0; j < eP; j++) {
-          parseSuccess &= fscanf(inputFile, "%s %d %lf %d %lf", sName, &iChain, &weight, &iDecay, &tau) == 5;
-          if (!parseSuccess) {
-            G4Exception("DecayChain::ReadInputFile", "InvalidInput", FatalException, "Error reading input file");
-          }
-          std::string iString3(sName);
-          if (iDecay != NullParticle && !fAlphaDecayStart) {
-            AddElement(iString3, iChain, iDecay, (double)tau, (double)weight);
-          }
-          if (fAlphaDecayStart && iDecay == 2 && iString3 == dName) {
-            info << "ADDING ELEMENT " << iString3 << " " << iDecay << newline;
-            weight = 1;
-            AddElement(iString3, iChain, iDecay, (double)tau, (double)weight);
-            iFound = true;
-          }
-        }
-      } else if (iString == eProbe) {
-        iRead = false;
+      const std::string element(sName);
+
+      if (singleDecay) {
+        if (element != dName || iDecay != singleDecayType) continue;
+        weight = 1.;
+      } else if (!partChain) {
+        // A chain has to start from an element with a branching ratio of 1
+        if (element != dName || weight != 1.) continue;
+        partChain = true;
       }
-    }
-  }  // end while
 
-  fclose(inputFile);
-  if (iFound) {
-    if (isVerbose) {
-      Show();
-    }
-  } else {
-    printf("No such chain found: %s .\n  Looking for element only...\n", dName.c_str());
-    info << "NO SUCH CHAIN FOUND" << newline;
-
-    if (fAlphaDecayStart) {
-      printf("The element %s undergoes alpha decay...\n", dName.c_str());
-      info << "THE ELEMENT UNDERGOES ALPHA DECAY " << newline;
-      AddElement(dName, 1, 2);
       iFound = true;
-    } else {
-      printf("The element %s undergoes beta decay...\n", dName.c_str());
-      info << "THE ELEMENT UNDERGOES BETA DECAY " << newline;
-      AddElement(dName);
-      iFound = true;
+      if (iDecay == NullParticle) continue;
+      // INIT is a placeholder without a decay of its own. It is there because
+      // chains have to start from an element with a branching ratio of 1.
+      if (!AddElement(element, iChain, iDecay, tau, weight) && element != "INIT") {
+        G4Exception("DecayChain::ReadInputFile", "InvalidInput", FatalException,
+                    ("No decay data of type " + std::to_string(iDecay) + " for " + element + " in chain " + tName +
+                     " of " + GetFileName())
+                        .c_str());
+      }
+      if (singleDecay) break;
     }
   }
+
+  fclose(inputFile);
+
+  if (!iFound) {
+    const int type = singleDecay ? singleDecayType : DecayBeta;
+    const char *typeName = fAlphaDecayStart ? "alpha" : (fGammaDecayStart ? "gamma" : "beta");
+    info << "DecayChain: no chain found for " << dName << ", using its " << typeName << " decay only" << newline;
+    iFound = AddElement(dName, 1, type);
+  }
+
+  if (iFound && isVerbose) Show();
   return iFound;
 }
 
@@ -306,6 +291,8 @@ void DecayChain::GenerateDecayElement(int i) {
     for (int j = 0; j < nP; j++) {
       int k = iStart + j;
       SetParentName(k, Element[i]->GetName());
+      ParentMass[k] = Element[i]->GetParentMass();
+      ParentCharge[k] = Element[i]->GetParentCharge();
       int iNext = i;
       if (i > GetNElements() - 1) {
         for (int q = GetNElements() - 1; q > i; q--) {
@@ -326,9 +313,11 @@ void DecayChain::GenerateDecayElement(int i) {
       int k = iStart + nP;
       int isoID = 100000000;
       isoID += (int)(Element[i]->GetTargetMass()) * 1000;
-      isoID += (int)(Element[i]->GetCharge());
+      isoID += (int)fabs(Element[i]->GetCharge());
       ParticleInfo_t theDaughter = AddDaughterInfo(i);
       SetParentName(k, Element[i]->GetName());
+      ParentMass[k] = Element[i]->GetParentMass();
+      ParentCharge[k] = Element[i]->GetParentCharge();
       int iNext = i;
       if (i > GetNElements() - 1) {
         for (int q = GetNElements() - 1; q > i; q--) {
@@ -415,6 +404,20 @@ const std::string DecayChain::GetParentName(int iEvent) {
   }
 
   return ParentName[iEvent];
+}
+
+double DecayChain::GetParentMass(int iEvent) {
+  if (iEvent > GetNGenerated()) {
+    return 0.;
+  }
+  return ParentMass[iEvent];
+}
+
+double DecayChain::GetParentCharge(int iEvent) {
+  if (iEvent > GetNGenerated()) {
+    return 0.;
+  }
+  return ParentCharge[iEvent];
 }
 
 const std::string DecayChain::GetDaughterName(int iEvent) {
@@ -667,7 +670,7 @@ DecayChain::ParticleInfo_t DecayChain::AddDaughterInfo(int iTag) {
 
   int iType = Element[iTag]->GetDecayType();
   double A = Element[iTag]->GetTargetMass();
-  double Z = Element[iTag]->GetCharge();
+  double Z = fabs(Element[iTag]->GetCharge());
 
   /*double deltaA = 0.;
     double deltaZ = 0.;*/

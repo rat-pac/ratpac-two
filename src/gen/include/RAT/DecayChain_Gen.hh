@@ -8,10 +8,10 @@
 
 // To use this generator, the command is:
 
-// /generator/add decaychain ISOTOPE:POSITION[:TIME]
+// /generator/add decaychain ISOTOPE:POSITION[:TIME[:midchain|alpha|gamma[:screen]]]
 
-// (that is, the TIME is optional).  ISOTOPE comes from the list in
-// data/beta_decays.dat; POSITION and TIME are the same as for the
+// (that is, everything from TIME on is optional).  ISOTOPE comes from the list
+// in ratdb/beta_decays.dat; POSITION and TIME are the same as for the
 // combo generator.  For example:
 
 // /generator/add decaychain 208Tl:fill
@@ -23,11 +23,9 @@
 // refers to the start of the selected decay chain; as with the combo
 // generator, the default is a poisson.
 
-// The location of the file path data/beta_decays.dat is assumed to be
-// relative to the directory in the RATROOT enviornment variable.  If you have
-// to start RAT from a different location, want to use a different
-// beta_decays.dat file, etc., you can change the file path by setting
-// the variable $RATDecayDataDir in your shell environment.
+// The data file is given by decay_data in the DECAY_CHAIN table. A relative
+// path is looked up in $RATDecayDataDir if that is set in the environment, and
+// in $RATSHARE/ratdb otherwise.
 
 #ifndef __RAT_DecayChain_Gen__
 #define __RAT_DecayChain_Gen__
@@ -74,6 +72,7 @@ class DecayChain_Gen : public GLG4Gen {
   bool fInMiddle;      // to start chain from the isotope;
   bool fInAlphaDecay;  // to have only alpha decay
   bool fInGammaDecay;  // to have only gamma decay
+  bool fScreenCorr;    // to apply the screening correction to beta spectra
 };
 
 }  // namespace RAT
