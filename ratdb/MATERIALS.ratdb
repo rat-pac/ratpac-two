@@ -51,7 +51,7 @@
 "name": "MATERIAL",
 "index": "copper",
 "run_range" : [0, 0],
-"density": 8.23,
+"density": 8.96,
 "nelements": 1,
 "nmaterials": 0,
 "elements": ["Copper"],
@@ -359,7 +359,7 @@
 "nelements": 3,
 "nmaterials": 0,
 "elements": ["Boron","Oxygen","Silicon",],
-"elemprop": [0.38889, 0.55873, 0.05238,],
+"elemprop": [0.05238, 0.55873, 0.38889,],
 }
 
 {
@@ -1027,7 +1027,7 @@
 "nelements": 2,
 "nmaterials": 0,
 "elements": ["Carbon","Hydrogen"],
-"elemprop": [0.4737, 0.5263,],
+"elemprop": [0.9147, 0.0853,],
 "formula": "AROMATIC",
 }
 
@@ -1042,7 +1042,7 @@
 "nelements": 6,
 "nmaterials": 0,
 "elements": ["Silicon","Oxygen","Hydrogen","Calcium","Aluminum","Iron",],
-"elemprop": [0.227915, 0.60541, 0.09972, 0.04986, 0.014245, 0.00285],
+"elemprop": [0.34176, 0.51716, 0.00537, 0.10669, 0.02052, 0.00850],
 }
 
 
@@ -1056,7 +1056,7 @@
 "nelements": 6,
 "nmaterials": 0,
 "elements": ["Silicon","Oxygen","Hydrogen","Calcium","Aluminum","Iron",],
-"elemprop": [0.227915, 0.60541, 0.09972, 0.04986, 0.014245, 0.00285],
+"elemprop": [0.34176, 0.51716, 0.00537, 0.10669, 0.02052, 0.00850],
 }
 
 {
